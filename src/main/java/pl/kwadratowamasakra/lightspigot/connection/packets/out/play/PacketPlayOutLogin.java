@@ -6,6 +6,7 @@ import pl.kwadratowamasakra.lightspigot.connection.Version;
 import pl.kwadratowamasakra.lightspigot.connection.registry.PacketBuffer;
 import pl.kwadratowamasakra.lightspigot.connection.registry.PacketOut;
 import pl.kwadratowamasakra.lightspigot.connection.registry.ProtocolNbt;
+import pl.kwadratowamasakra.lightspigot.connection.registry.ProtocolConfiguration;
 import pl.kwadratowamasakra.lightspigot.connection.user.PlayerConnection;
 
 @AllArgsConstructor
@@ -119,11 +120,16 @@ public class PacketPlayOutLogin extends PacketOut {
             buffer.writeVarInt(0); // portal cooldown
             return;
         }
-        buffer.writeVarInt(dimensionIndex());
+        buffer.writeVarInt(ProtocolConfiguration.dimensionTypeId(version, dimensionName()));
         buffer.writeString(dimensionName());
         buffer.writeLong(0L);
-        buffer.writeByte(gameMode);
-        buffer.writeByte(-1);
+        if (version.isEqualOrHigher(Version.V26_3)) {
+            buffer.writeVarInt(gameMode);
+            buffer.writeVarInt(0); // absent previous game mode (optional enum)
+        } else {
+            buffer.writeByte(gameMode);
+            buffer.writeByte(-1);
+        }
         buffer.writeBoolean(false);
         buffer.writeBoolean("flat".equalsIgnoreCase(levelType));
         buffer.writeBoolean(false); // last death location
@@ -135,14 +141,6 @@ public class PacketPlayOutLogin extends PacketOut {
             buffer.writeBoolean(false); // online mode
         }
         buffer.writeBoolean(false); // enforce secure chat
-    }
-
-    private int dimensionIndex() {
-        return switch (dimension) {
-            case -1 -> 2;
-            case 1 -> 1;
-            default -> 0;
-        };
     }
 
     private String dimensionName() {

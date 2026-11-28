@@ -16,6 +16,9 @@ command:
   notExists: "&cSuch a command does not exist!"
   noPermission: "&cYou do not have access to this command!"
 network:
+  velocity:
+    enabled: false
+    secret-file: "forwarding.secret"
   proxy:
     enabled: false
     ips: [ "127.0.0.1", "localhost" ]
@@ -25,8 +28,8 @@ network:
     time: 250
   version: # https://minecraft.fandom.com/wiki/Protocol_version
     min: 47
-    max: 776
-    message: "&cYou are using an unsupported version of Minecraft! Supported versions: 1.8-26.2"
+    max: 777
+    message: "&cYou are using an unsupported version of Minecraft! Supported versions: 1.8-26.3"
   playerOnServer: "&cA player with your nickname is already on the server!"
   restart: "&cServer restart! Please join again in a moment!"
   defaultGamemode: 3

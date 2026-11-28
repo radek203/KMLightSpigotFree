@@ -40,6 +40,9 @@ public class PlayerConnection extends ChannelInboundHandlerAdapter implements Co
     private GameProfile gameProfile;
     private Version version = Version.UNDEFINED;
     private int heldItemSlot;
+    private String forwardedIp;
+    private boolean awaitingVelocityForwarding;
+    private boolean loginAccepted;
     private volatile double x;
     private volatile double y;
     private volatile double z;
@@ -368,7 +371,24 @@ public class PlayerConnection extends ChannelInboundHandlerAdapter implements Co
     /**
      * @return The IP address of the client.
      */
+    public final void setForwardedIp(final String ip) {
+        forwardedIp = ip;
+    }
+
+    public final boolean isLoginAccepted() { return loginAccepted; }
+
+    public final void setLoginAccepted(final boolean accepted) { loginAccepted = accepted; }
+
+    public final boolean isAwaitingVelocityForwarding() {
+        return awaitingVelocityForwarding;
+    }
+
+    public final void setAwaitingVelocityForwarding(final boolean awaiting) {
+        awaitingVelocityForwarding = awaiting;
+    }
+
     public final String getIp() {
+        if (forwardedIp != null) return forwardedIp;
         return ((InetSocketAddress) channel.remoteAddress()).getAddress().getHostAddress();
     }
 

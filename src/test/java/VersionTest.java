@@ -8,6 +8,9 @@ class VersionTest {
     void protocolNumbersShouldResolveToExactVersions() {
         Assertions.assertEquals(Version.V1_8, Version.of(47));
         Assertions.assertEquals(Version.V1_12_2, Version.of(340));
+        Assertions.assertEquals(Version.V26_3, Version.of(777));
+        Assertions.assertEquals(Version.V26_3, Version.getMAX());
+        Assertions.assertEquals(Version.UNDEFINED, Version.of(778));
         Assertions.assertEquals(Version.UNDEFINED, Version.of(999_999));
     }
 

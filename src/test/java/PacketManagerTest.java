@@ -145,6 +145,20 @@ class PacketManagerTest {
                 PacketDirection.CLIENTBOUND, Version.V1_20_3, PacketConfigurationOutTags.class));
     }
 
+    @Test
+    void protocol263ShouldUseMojangPacketIds() {
+        final PacketManager manager = registeredManager();
+        Assertions.assertEquals(0x2E, manager.getPacketId(PacketDirection.CLIENTBOUND, Version.V26_3, PacketPlayOutChunkData.class));
+        Assertions.assertEquals(0x31, manager.getPacketId(PacketDirection.CLIENTBOUND, Version.V26_3, PacketPlayOutUpdateLight.class));
+        Assertions.assertEquals(0x60, manager.getPacketId(PacketDirection.CLIENTBOUND, Version.V26_3, PacketPlayOutUpdateViewPosition.class));
+        Assertions.assertEquals(0x27, manager.getPacketId(PacketDirection.CLIENTBOUND, Version.V26_3, PacketPlayOutGameEvent.class));
+        Assertions.assertEquals(0x0D, manager.getPacketId(PacketDirection.CLIENTBOUND, Version.V26_3, PacketConfigurationOutFeatureFlags.class));
+        Assertions.assertEquals(0x0E, manager.getPacketId(PacketDirection.CLIENTBOUND, Version.V26_3, PacketConfigurationOutTags.class));
+        Assertions.assertEquals(0x42, manager.getPacketId(PacketDirection.SERVERBOUND, Version.V26_3, PacketPlayInBlockPlace.class));
+        Assertions.assertTrue(manager.containsPacketId(PacketDirection.SERVERBOUND, Version.V26_3, ConnectionState.PLAY, 0x44));
+        Assertions.assertFalse(manager.containsPacketId(PacketDirection.SERVERBOUND, Version.V26_3, ConnectionState.PLAY, 0x45));
+    }
+
     private static PacketManager registeredManager() {
         final PacketManager manager = new PacketManager();
         manager.registerPackets(null);

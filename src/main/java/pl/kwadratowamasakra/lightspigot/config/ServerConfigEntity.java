@@ -2,6 +2,9 @@ package pl.kwadratowamasakra.lightspigot.config;
 
 import pl.kwadratowamasakra.lightspigot.LightSpigotServer;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 public class ServerConfigEntity implements FileProviderEntity {
@@ -32,6 +35,7 @@ public class ServerConfigEntity implements FileProviderEntity {
     private final int bossGroupThreads;
     private final int workerGroupThreads;
     private final boolean proxyEnabled;
+    private final String velocitySecret;
     private final boolean chatOn;
     private final String chatMessageOff;
     private final boolean debugOn;
@@ -71,6 +75,16 @@ public class ServerConfigEntity implements FileProviderEntity {
 
         proxyEnabled = configuration.getBoolean("network.proxy.enabled");
         proxyList = configuration.getStringList("network.proxy.ips");
+        if (configuration.getBoolean("network.velocity.enabled")) {
+            try {
+                velocitySecret = Files.readString(Path.of(configuration.getString("network.velocity.secret-file", "forwarding.secret"))).trim();
+            } catch (IOException e) {
+                throw new IllegalStateException("Cannot read Velocity forwarding secret", e);
+            }
+            if (velocitySecret.isEmpty()) throw new IllegalStateException("Velocity forwarding secret is empty");
+        } else {
+            velocitySecret = "";
+        }
 
         minVersion = configuration.getInt("network.version.min");
         maxVersion = configuration.getInt("network.version.max");
@@ -192,6 +206,10 @@ public class ServerConfigEntity implements FileProviderEntity {
 
     public final int getWorkerGroupThreads() {
         return workerGroupThreads;
+    }
+
+    public final String getVelocitySecret() {
+        return velocitySecret;
     }
 
     public final boolean isProxyEnabled() {

@@ -5,6 +5,7 @@ import pl.kwadratowamasakra.lightspigot.LightSpigotServer;
 import pl.kwadratowamasakra.lightspigot.connection.ConnectionManager;
 import pl.kwadratowamasakra.lightspigot.connection.ConnectionState;
 import pl.kwadratowamasakra.lightspigot.connection.Version;
+import pl.kwadratowamasakra.lightspigot.connection.packets.out.login.PacketLoginOutPluginRequest;
 import pl.kwadratowamasakra.lightspigot.connection.packets.out.login.PacketLoginOutSetCompression;
 import pl.kwadratowamasakra.lightspigot.connection.packets.out.login.PacketLoginOutSuccess;
 import pl.kwadratowamasakra.lightspigot.connection.registry.PacketBuffer;
@@ -31,6 +32,7 @@ public class PacketLoginInStart extends PacketIn {
     @Override
     public final void handle(final PlayerConnection connection, final LightSpigotServer server) {
         connection.verifyState(ConnectionState.LOGIN);
+        if (connection.getName() != null) throw new IllegalArgumentException("Duplicate login start");
         if (username == null || username.isBlank()) {
             throw new IllegalArgumentException("NULL/BLANK Name");
         }
@@ -52,6 +54,22 @@ public class PacketLoginInStart extends PacketIn {
             connection.closeConnection();
             return;
         }
+        connection.setGameProfile(new GameProfile(uuid, username));
+        if (!server.getConfig().getVelocitySecret().isEmpty()) {
+            if (connection.getVersion().isLessThan(Version.V1_13)) {
+                connection.disconnect("Velocity modern forwarding requires Minecraft 1.13 or newer.");
+                return;
+            }
+            connection.setAwaitingVelocityForwarding(true);
+            connection.sendPacket(new PacketLoginOutPluginRequest());
+            return;
+        }
+        completeLogin(connection, server);
+    }
+
+    public static void completeLogin(final PlayerConnection connection, final LightSpigotServer server) {
+        final String username = connection.getName();
+        final UUID uuid = connection.getUUID();
         final ConnectionManager.TryAddResult result = server.getConnectionManager().tryAddConnecting(username);
         if (result != ConnectionManager.TryAddResult.SUCCESS) {
             if (result == ConnectionManager.TryAddResult.ALREADY_CONNECTED) {
@@ -61,7 +79,6 @@ public class PacketLoginInStart extends PacketIn {
             }
             return;
         }
-        connection.setGameProfile(new GameProfile(UUIDUtil.getOfflineModeUUID(username), username));
         final PlayerPreLoginEvent e = new PlayerPreLoginEvent(connection, true, null);
         server.getEventManager().handleEvent(e);
 
@@ -75,6 +92,7 @@ public class PacketLoginInStart extends PacketIn {
             connection.sendPacket(new PacketLoginOutSetCompression(server.getConfig().getNetworkThreshold()), (ChannelFutureListener) future -> connection.setCompressionThreshold(server.getConfig().getNetworkThreshold()));
         }
 
+        connection.setLoginAccepted(true);
         connection.sendPacket(new PacketLoginOutSuccess(uuid, username));
         if (connection.getVersion().isLessThan(Version.V1_20_2)) {
             LoginFlow.enterPlay(connection, server);

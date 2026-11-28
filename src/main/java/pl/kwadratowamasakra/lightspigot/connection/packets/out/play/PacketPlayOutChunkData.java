@@ -10,6 +10,7 @@ import pl.kwadratowamasakra.lightspigot.connection.user.PlayerConnection;
 import pl.kwadratowamasakra.lightspigot.world.World;
 import pl.kwadratowamasakra.lightspigot.world.utils.LegacyStairShape;
 
+import java.util.BitSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -85,14 +86,22 @@ public class PacketPlayOutChunkData extends PacketOut {
         final long allMask = (1L << 26) - 1L;
         final long emptyMask = allMask & ~lightMask;
         if (version.isLessThan(Version.V1_20)) buffer.writeBoolean(true);
-        writeLongArray(buffer, lightMask);
-        writeLongArray(buffer, lightMask);
-        writeLongArray(buffer, emptyMask);
-        writeLongArray(buffer, emptyMask);
+        writeLightMask(buffer, version, lightMask);
+        writeLightMask(buffer, version, lightMask);
+        writeLightMask(buffer, version, emptyMask);
+        writeLightMask(buffer, version, emptyMask);
         buffer.writeVarInt(data.skyLight.length);
         for (final byte[] light : data.skyLight) buffer.writeBytesArray(light);
         buffer.writeVarInt(data.blockLight.length);
         for (final byte[] light : data.blockLight) buffer.writeBytesArray(light);
+    }
+
+    private static void writeLightMask(final PacketBuffer buffer, final Version version, final long value) {
+        if (version.isEqualOrHigher(Version.V26_3)) {
+            buffer.writeBytesArray(BitSet.valueOf(new long[]{value}).toByteArray());
+            return;
+        }
+        writeLongArray(buffer, value);
     }
 
     private static void writeLongArray(final PacketBuffer buffer, final long value) {
@@ -109,6 +118,9 @@ public class PacketPlayOutChunkData extends PacketOut {
     }
 
     private static int directBits(final Version version) {
+        if (version.isEqualOrHigher(Version.V26_3)) {
+            return 16; // 26.3 has 35,723 registered block states
+        }
         if (version.isEqualOrHigher(Version.V1_16)) {
             return 15;
         }

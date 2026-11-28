@@ -59,7 +59,8 @@ public enum Version {
     V1_21_9(773), //1.21.9-1.21.10
     V1_21_11(774),
     V26_1(775), //26.1-26.1.2
-    V26_2(776);
+    V26_2(776),
+    V26_3(777);
 
     private static final Map<Integer, Version> VERSION_MAP = new HashMap<>();
     @Getter

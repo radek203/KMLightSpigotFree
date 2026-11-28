@@ -5,13 +5,16 @@ import { spawnSync } from 'node:child_process'
 
 // Source data: https://github.com/PrismarineJS/minecraft-data (MIT)
 
-const argumentsList = process.argv.slice(2)
+const versionOptions = process.argv.slice(2).filter(value => value.startsWith('--version='))
+if (versionOptions.length > 1) throw new Error('Only one --version filter is supported')
+const selectedVersion = versionOptions[0]?.slice('--version='.length)
+const argumentsList = process.argv.slice(2).filter(value => !value.startsWith('--version='))
 const dataRoot = argumentsList[0]
 const data26Root = argumentsList.length === 2 ? dataRoot : argumentsList[1]
 const serverJarsRoot = argumentsList.length === 2 ? argumentsList[1] : argumentsList[2]
 const capturedPayloadsRoot = argumentsList[3]
 if (argumentsList.length < 2 || argumentsList.length > 4 || !dataRoot || !serverJarsRoot) {
-  throw new Error('Usage: node tools/generate-protocol-resources.mjs <minecraft-data/data> [minecraft-data-26.2/data] <vanilla-server-jars> [captured-protocol-payloads]')
+  throw new Error('Usage: node tools/generate-protocol-resources.mjs <minecraft-data/data> [minecraft-data-26.2/data] <vanilla-server-jars> [captured-protocol-payloads] [--version=<version>]')
 }
 
 const targetOutputRoot = path.resolve('src/main/resources/protocol')
@@ -20,7 +23,7 @@ process.on('exit', () => fs.rmSync(outputRoot, { recursive: true, force: true })
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'))
 const dataPaths = readJson(path.join(dataRoot, 'dataPaths.json')).pc
 const legacy = readJson(path.join(dataRoot, 'pc/common/legacy.json'))
-const versions = [
+const allVersions = [
   [393, '1.13'], [401, '1.13.1'], [404, '1.13.2'], [477, '1.14'], [480, '1.14.1'],
   [485, '1.14.2', '1.14.1'], [490, '1.14.3'], [498, '1.14.4'], [573, '1.15'],
   [575, '1.15.1'], [578, '1.15.2'], [735, '1.16'], [736, '1.16.1'], [751, '1.16.2'],
@@ -29,8 +32,12 @@ const versions = [
   [762, '1.19.4'], [763, '1.20'], [764, '1.20.2'], [765, '1.20.3', '1.20.2'],
   [766, '1.20.5'], [767, '1.21.1'], [768, '1.21.3'], [769, '1.21.4'],
   [770, '1.21.5'], [771, '1.21.6'], [772, '1.21.8'], [773, '1.21.9'],
-  [774, '1.21.11'], [775, '26.1'], [776, '26.2']
+  [774, '1.21.11'], [775, '26.1'], [776, '26.2'], [777, '26.3']
 ]
+
+const versions = allVersions.filter(([, version]) => !selectedVersion || version === selectedVersion)
+if (versions.length === 0) throw new Error(`Unknown protocol version ${selectedVersion}`)
+const legacyCodecVersions = ['1.16', '1.16.2', '1.17'].filter(version => !selectedVersion || version === selectedVersion)
 
 const aliases = new Map([
   ['grass_path', 'dirt_path'], ['rose_red', 'red_dye'], ['cactus_green', 'green_dye'],
@@ -84,6 +91,18 @@ function decodeDefault(block) {
 }
 
 function stateId(block, requested) {
+  if (block.reportStates) {
+    const defaults = block.reportStates.find(state => state.default) ?? block.reportStates[0]
+    const properties = { ...defaults.properties }
+    for (const [key, value] of requested) {
+      const allowed = block.reportProperties[key]
+      if (allowed) properties[key] = allowed.includes(value) ? value : allowed[0]
+    }
+    const state = block.reportStates.find(state => Object.entries(properties)
+      .every(([key, value]) => state.properties?.[key] === value))
+    if (!state) throw new Error(`No vanilla block state for ${block.name}: ${JSON.stringify(properties)}`)
+    return state.id
+  }
   const properties = decodeDefault(block)
   for (const [key, value] of requested) if (block.states.some(state => state.name === key)) properties.set(key, value)
   let offset = 0
@@ -112,8 +131,26 @@ header.writeUInt16BE(versions.length, 4)
 chunks.push(header)
 
 for (const [protocol, version, dataVersion = version] of versions) {
-  const blocks = readJson(resolveDataFile(dataVersion, 'blocks'))
-  const items = readJson(resolveDataFile(dataVersion, 'items'))
+  const sourceRoot = rootFor(dataVersion)
+  const sourcePaths = sourceRoot === dataRoot ? dataPaths : readJson(path.join(sourceRoot, 'dataPaths.json')).pc
+  let blocks, items
+  if (sourcePaths[dataVersion]?.blocks && sourcePaths[dataVersion]?.items) {
+    blocks = readJson(resolveDataFile(dataVersion, 'blocks'))
+    items = readJson(resolveDataFile(dataVersion, 'items'))
+  } else {
+    const vanilla = generateVanillaData(version, protocol)
+    try {
+      const report = readJson(path.join(vanilla.root, 'reports/blocks.json'))
+      blocks = Object.entries(report).map(([name, block]) => ({
+        name: name.replace(/^minecraft:/, ''), reportStates: block.states,
+        reportProperties: block.properties ?? {}
+      }))
+      const registry = readJson(path.join(vanilla.root, 'reports/registries.json'))['minecraft:item']
+      items = Object.entries(registry.entries).map(([name, item]) => ({
+        name: name.replace(/^minecraft:/, ''), id: item.protocol_id
+      }))
+    } finally { vanilla.cleanup() }
+  }
   const blocksByName = new Map(blocks.map(block => [block.name, block]))
   const itemsByName = new Map(items.map(item => [item.name, item]))
   const blockStates = new Int32Array(4096)
@@ -141,6 +178,24 @@ for (const [protocol, version, dataVersion = version] of versions) {
     versionHeader.writeInt32BE(itemId, offset); offset += 4
   }
   chunks.push(versionHeader)
+}
+if (selectedVersion) {
+  const existing = fs.readFileSync(path.join(targetOutputRoot, 'legacy-mappings.bin'))
+  if (existing.readInt32BE(0) !== 0x4B4D5031) throw new Error('Invalid existing legacy mapping resource')
+  const replaced = new Set(versions.map(([protocol]) => protocol))
+  const preserved = []
+  let offset = 6
+  for (let index = 0; index < existing.readUInt16BE(4); index++) {
+    const start = offset
+    const protocol = existing.readInt32BE(offset)
+    const itemCount = existing.readUInt16BE(offset + 4 + 4096 * 4)
+    offset += 4 + 4096 * 4 + 2 + itemCount * 8
+    if (offset > existing.length) throw new Error('Truncated existing legacy mappings')
+    if (!replaced.has(protocol)) preserved.push(existing.subarray(start, offset))
+  }
+  if (offset !== existing.length) throw new Error('Trailing existing legacy mapping data')
+  header.writeUInt16BE(preserved.length + versions.length, 4)
+  chunks.splice(1, 0, ...preserved)
 }
 fs.writeFileSync(path.join(outputRoot, 'legacy-mappings.bin'), Buffer.concat(chunks))
 
@@ -327,7 +382,7 @@ function encodeVanillaTags(vanillaRoot, login) {
   return Buffer.concat(bodies)
 }
 
-for (const version of ['1.16', '1.16.2', '1.17']) {
+for (const version of legacyCodecVersions) {
   const login = readJson(path.join(dataRoot, `pc/${version}/loginPacket.json`))
   fs.writeFileSync(path.join(outputRoot, `dimension-codec-${version}.nbt`), nbt(login.dimensionCodec))
   if (version !== '1.16') {
@@ -410,8 +465,8 @@ for (const [protocol, version, dataVersion = version] of versions.filter(([proto
 
 const requiredFiles = [
   'legacy-mappings.bin',
-  ...['1.16', '1.16.2', '1.17'].map(version => `dimension-codec-${version}.nbt`),
-  ...['1.16.2', '1.17'].flatMap(version => ['overworld', 'nether', 'end']
+  ...legacyCodecVersions.map(version => `dimension-codec-${version}.nbt`),
+  ...legacyCodecVersions.filter(version => version !== '1.16').flatMap(version => ['overworld', 'nether', 'end']
     .map(dimension => `dimension-${version}-${dimension}.nbt`)),
   ...versions.filter(([protocol]) => protocol >= 757 && protocol <= 763)
     .map(([protocol]) => `dimension-codec-${protocol}.nbt`),
@@ -430,7 +485,7 @@ fs.mkdirSync(targetOutputRoot, { recursive: true })
 for (const file of fs.readdirSync(outputRoot)) {
   fs.copyFileSync(path.join(outputRoot, file), path.join(targetOutputRoot, file))
 }
-for (const file of fs.readdirSync(targetOutputRoot)) {
+for (const file of selectedVersion ? [] : fs.readdirSync(targetOutputRoot)) {
   if (file === 'legacy-mappings.bin'
       || file.startsWith('dimension-')
       || file.startsWith('configuration-')

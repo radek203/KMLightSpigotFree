@@ -212,6 +212,76 @@ class ModernProtocolPacketTest {
         connection.getChannel().close();
     }
 
+    @Test
+    void protocol263LargeChunkPaletteShouldUseSixteenBitGlobalStates() {
+        final int[][][] blocks = ChunkUtils.createEmptyChunkBlocks();
+        for (int index = 0; index < 4096; index++) {
+            blocks[index / 256][index / 16 & 15][index & 15] = index;
+        }
+        final ChunkSnapshot chunk = ChunkUtils.createChunkSnapshot(new ChunkCoordinate(0, 0), blocks, 1);
+        final PlayerConnection connection = connection(Version.V26_3);
+        final PacketBuffer output = new PacketBuffer();
+        new PacketPlayOutChunkData(0, 0, true, chunk.primaryBitMask(), chunk.chunkData()).write(connection, output);
+        output.skipBytes(8);
+        final int heightmaps = output.readVarInt();
+        for (int map = 0; map < heightmaps; map++) {
+            output.readVarInt();
+            output.skipBytes(output.readVarInt() * Long.BYTES);
+        }
+        final PacketBuffer sections = new PacketBuffer();
+        final byte[] data = new byte[output.readVarInt()];
+        output.readBytes(data);
+        sections.writeBytes(data);
+        for (int section = 0; section < 4; section++) {
+            sections.skipBytes(4); // block and fluid counts
+            Assertions.assertEquals(4, sections.readUnsignedByte());
+            final int paletteSize = sections.readVarInt();
+            for (int entry = 0; entry < paletteSize; entry++) sections.readVarInt();
+            sections.skipBytes(256 * Long.BYTES);
+            Assertions.assertEquals(0, sections.readUnsignedByte());
+            sections.readVarInt(); // single biome
+        }
+        sections.skipBytes(4);
+        Assertions.assertEquals(16, sections.readUnsignedByte());
+        final long packed = sections.readLong();
+        for (int index = 0; index < 4; index++) {
+            Assertions.assertEquals(pl.kwadratowamasakra.lightspigot.connection.registry.ProtocolMappings
+                    .blockState(Version.V26_3, 0, index), (packed >>> (index * 16)) & 0xffffL);
+        }
+        sections.release();
+        output.release();
+        connection.getChannel().close();
+    }
+
+    @Test
+    void protocol263LightMasksShouldUseLittleEndianByteArrays() {
+        final PlayerConnection connection = connection(Version.V26_3);
+        final PacketBuffer output = new PacketBuffer();
+        new PacketPlayOutUpdateLight(0, 0, 1, ChunkUtils.createChunkData(ChunkUtils.createEmptyChunkBlocks(), 1))
+                .write(connection, output);
+        Assertions.assertEquals(0, output.readVarInt());
+        Assertions.assertEquals(0, output.readVarInt());
+        for (int mask = 0; mask < 2; mask++) {
+            Assertions.assertEquals(1, output.readVarInt());
+            Assertions.assertEquals(0x20, output.readUnsignedByte()); // section Y=0, light index=5
+        }
+        for (int mask = 0; mask < 2; mask++) {
+            Assertions.assertEquals(4, output.readVarInt());
+            Assertions.assertEquals(0xdf, output.readUnsignedByte());
+            Assertions.assertEquals(0xff, output.readUnsignedByte());
+            Assertions.assertEquals(0xff, output.readUnsignedByte());
+            Assertions.assertEquals(0x03, output.readUnsignedByte());
+        }
+        for (int layer = 0; layer < 2; layer++) {
+            Assertions.assertEquals(1, output.readVarInt());
+            Assertions.assertEquals(2048, output.readVarInt());
+            output.skipBytes(2048);
+        }
+        Assertions.assertFalse(output.isReadable());
+        output.release();
+        connection.getChannel().close();
+    }
+
     private static void skipNetworkHeightmaps(final PacketBuffer output) {
         Assertions.assertEquals(3, output.readVarInt());
         for (final int expectedType : new int[]{5, 1, 4}) {
@@ -244,7 +314,7 @@ class ModernProtocolPacketTest {
 
     @Test
     void everyConfigurationProtocolShouldHaveRegistryPayloads() {
-        for (final Version version : Version.getVersionsRange(Version.V1_20_2, Version.V26_2)) {
+        for (final Version version : Version.getVersionsRange(Version.V1_20_2, Version.V26_3)) {
             Assertions.assertFalse(ProtocolConfiguration.registries(version).isEmpty(), version.name());
         }
     }
@@ -322,6 +392,66 @@ class ModernProtocolPacketTest {
         }
         Assertions.assertTrue(foundFireDamage);
         Assertions.assertFalse(output262.isReadable());
+    }
+
+    @Test
+    void protocol263ShouldContainCompleteVanillaRegistries() {
+        final List<byte[]> registries = ProtocolConfiguration.registries(Version.V26_3);
+        Assertions.assertEquals(32, registries.size());
+        final Set<String> names = new HashSet<>();
+        for (final byte[] registry : registries) {
+            final PacketBuffer input = new PacketBuffer();
+            input.writeBytes(registry);
+            names.add(input.readString());
+            input.release();
+        }
+        Assertions.assertTrue(names.contains("minecraft:block_transformer"));
+        Assertions.assertTrue(names.contains("minecraft:worldgen/block_state_provider"));
+        Assertions.assertEquals(0, ProtocolConfiguration.dimensionTypeId(Version.V26_3, "minecraft:overworld"));
+        Assertions.assertEquals(2, ProtocolConfiguration.dimensionTypeId(Version.V26_3, "minecraft:the_end"));
+        Assertions.assertEquals(3, ProtocolConfiguration.dimensionTypeId(Version.V26_3, "minecraft:the_nether"));
+    }
+
+    @Test
+    void protocol263PunchShouldHaveNoHandPayload() {
+        final PlayerConnection connection = connection(Version.V26_3);
+        final PacketBuffer input = new PacketBuffer();
+        Assertions.assertDoesNotThrow(() -> new pl.kwadratowamasakra.lightspigot.connection.packets.in.play.PacketPlayInArmAnimation().read(connection, input));
+        Assertions.assertFalse(input.isReadable());
+        input.release();
+        connection.getChannel().close();
+    }
+
+    @Test
+    void protocol263LoginShouldUseTheTransmittedDimensionRegistryIds() {
+        final PlayerConnection connection = connection(Version.V26_3);
+        final PacketBuffer input = new PacketBuffer();
+        new PacketPlayOutLogin(42, 3, -1, 0, 20, "flat", 2, true).write(connection, input);
+        input.readInt();
+        input.readBoolean();
+        Assertions.assertEquals(1, input.readVarInt());
+        Assertions.assertEquals("minecraft:the_nether", input.readString());
+        input.readVarInt(); // max players
+        input.readVarInt(); // view distance
+        input.readVarInt(); // simulation distance
+        input.readBoolean();
+        input.readBoolean();
+        input.readBoolean();
+        Assertions.assertEquals(3, input.readVarInt());
+        Assertions.assertEquals("minecraft:the_nether", input.readString());
+        Assertions.assertEquals(0L, input.readLong());
+        Assertions.assertEquals(3, input.readVarInt()); // spectator
+        Assertions.assertEquals(0, input.readVarInt()); // absent previous game mode
+        Assertions.assertFalse(input.readBoolean()); // debug world
+        Assertions.assertTrue(input.readBoolean()); // flat world
+        Assertions.assertFalse(input.readBoolean()); // last death location
+        Assertions.assertEquals(0, input.readVarInt()); // portal cooldown
+        Assertions.assertEquals(63, input.readVarInt()); // sea level
+        Assertions.assertFalse(input.readBoolean()); // online mode
+        Assertions.assertFalse(input.readBoolean()); // secure chat
+        Assertions.assertFalse(input.isReadable());
+        input.release();
+        connection.getChannel().close();
     }
 
     private static PlayerConnection connection(final Version version) {

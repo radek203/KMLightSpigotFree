@@ -9,7 +9,7 @@ This server is built to handle thousands of players (For safety capped at 15360,
 
 It's crafted as a lightweight server, designed for handling tasks like logging in, verifying accounts, and more, without the overhead of managing worlds, etc.
 
-Specifically designed for players playing Minecraft version 1.8-26.2 (protocols 47-776), it also lets you make custom plugins with custom commands and listeners.
+Specifically designed for players playing Minecraft version 1.8-26.3 (protocols 47-777), it also lets you make custom plugins with custom commands and listeners.
 
 Block/item mappings, dimension data and configuration registries are generated from
 [PrismarineJS minecraft-data](https://github.com/PrismarineJS/minecraft-data). The 26.2 data set is supplied by
@@ -29,6 +29,17 @@ node tools/generate-protocol-resources.mjs \
 
 The generator replaces resources only after every required version succeeds. Packet IDs for the subset of packets
 implemented by this server remain explicitly registered in `PacketManager`.
+
+## Velocity modern forwarding
+
+To use this server behind Velocity with `player-info-forwarding-mode = "modern"`,
+set `network.velocity.enabled: true` and `network.velocity.secret-file: "forwarding.secret"`
+in `LightSpigotServer/config.yml`. The secret file must match Velocity's forwarding
+secret. The backend requests forwarding v1 and authenticates its HMAC-SHA256 signature
+before accepting the UUID, username, IP and profile properties. Direct logins without
+valid forwarding are rejected. This mode requires Minecraft 1.13 or newer; standalone
+mode retains support for older clients. See the
+[Velocity forwarding documentation](https://docs.papermc.io/velocity/player-information-forwarding/).
 
 ## How to run (Linux)
 

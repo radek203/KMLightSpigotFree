@@ -19,6 +19,7 @@ public class PacketLoginInAcknowledged extends PacketIn {
     @Override
     public void handle(final PlayerConnection connection, final LightSpigotServer server) {
         connection.verifyState(ConnectionState.LOGIN);
+        if (!connection.isLoginAccepted()) throw new IllegalArgumentException("Login has not been accepted");
         connection.setConnectionState(ConnectionState.CONFIGURATION);
         for (final byte[] registry : ProtocolConfiguration.registries(connection.getVersion())) {
             connection.writePacket(new PacketConfigurationOutRegistryData(registry));

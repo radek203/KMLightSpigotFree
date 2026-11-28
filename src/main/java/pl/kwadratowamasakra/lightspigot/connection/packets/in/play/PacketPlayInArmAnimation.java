@@ -13,7 +13,7 @@ public class PacketPlayInArmAnimation extends PacketIn {
 
     @Override
     public void read(final PlayerConnection connection, final PacketBuffer packetBuffer) {
-        if (connection.getVersion().isEqualOrHigher(Version.V1_9)) {
+        if (connection.getVersion().isInRange(Version.V1_9, Version.V26_2)) {
             hand = packetBuffer.readVarInt();
         }
     }

@@ -21,7 +21,22 @@ public class PacketStatusOutServerInfo extends PacketOut {
 
     @Override
     public final void write(final PlayerConnection connection, final PacketBuffer packetBuffer) {
-        packetBuffer.writeString(String.format(TEMPLATE, version, protocol, maxPlayers, onlinePlayers, ChatUtil.fixColor("{\"text\": \"" + description + "\"}")));
+        packetBuffer.writeString(String.format(TEMPLATE, escapeJson(version), protocol, maxPlayers, onlinePlayers, "{\"text\": \"" + escapeJson(ChatUtil.fixColor(description)) + "\"}"));
+    }
+
+    private static String escapeJson(final String value) {
+        final StringBuilder escaped = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            final char character = value.charAt(i);
+            if (character == '"' || character == '\\') {
+                escaped.append('\\').append(character);
+            } else if (character < 0x20) {
+                escaped.append(String.format(java.util.Locale.ROOT, "\\u%04x", (int) character));
+            } else {
+                escaped.append(character);
+            }
+        }
+        return escaped.toString();
     }
 
 }

@@ -150,6 +150,11 @@ public class PacketBuffer extends ByteBuf {
         skipNbtPayload(tagType);
     }
 
+    public void skipAnonymousNbt() {
+        final int tagType = readUnsignedByte();
+        if (tagType != 0) skipNbtPayload(tagType);
+    }
+
     private void skipNbtPayload(final int tagType) {
         switch (tagType) {
             case 1 -> skipBytes(1);

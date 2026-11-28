@@ -9,7 +9,7 @@ class ProtocolMappingsTest {
 
     @Test
     void flatteningMappingsShouldCoverEveryRequestedProtocol() {
-        for (final Version version : Version.getVersionsRange(Version.V1_13, Version.V26_2)) {
+        for (final Version version : Version.getVersionsRange(Version.V1_13, Version.V26_3)) {
             Assertions.assertEquals(1, ProtocolMappings.blockState(version, 1, 0), version.name());
             final int stairsState = ProtocolMappings.blockState(version, 53, 2);
             Assertions.assertTrue(stairsState > 0, version.name());
@@ -37,4 +37,13 @@ class ProtocolMappingsTest {
                     ProtocolMappings.blockState(Version.V1_13, 53, 2, shape));
         }
     }
+    @Test
+    void protocol263MappingsShouldMatchMojangRegistryReports() {
+        Assertions.assertEquals(140, ProtocolMappings.blockState(Version.V26_3, 17, 0));
+        Assertions.assertEquals(5544, ProtocolMappings.blockState(Version.V26_3, 54, 2));
+        Assertions.assertEquals(2420, ProtocolMappings.blockState(Version.V26_3, 35, 11));
+        Assertions.assertEquals(163, ProtocolMappings.itemId(Version.V26_3, new ItemStack(17, 1, 0)));
+        Assertions.assertEquals(1238, ProtocolMappings.itemId(Version.V26_3, new ItemStack(358, 1, 0)));
+    }
+
 }
